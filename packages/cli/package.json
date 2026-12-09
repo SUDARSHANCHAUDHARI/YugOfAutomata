@@ -22,15 +22,15 @@
     "prepublishOnly": "node ../../scripts/build-release.mjs"
   },
   "dependencies": {
-    "@fastify/static": "^10.0.0",
+    "@fastify/static": "^11.0.0",
     "chokidar": "^5.0.0",
-    "fastify": "^5.2.0",
+    "fastify": "^5.12.8",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@yug-of-automata/server": "workspace:*",
     "@yug-of-automata/shared": "workspace:*",
     "typescript": "^5.7.0",
-    "vitest": "^3.2.0"
+    "vitest": "^4.1.11"
   }
 }

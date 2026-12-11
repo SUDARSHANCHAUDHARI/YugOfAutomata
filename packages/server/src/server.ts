@@ -43,6 +43,32 @@ const DEFAULT_ACTIVE_WINDOW_MS = 5 * 60 * 1000;
 const DEFAULT_PROXY_PORT = 8124;
 const DEFAULT_PROXY_UPSTREAM = 'http://127.0.0.1:11434';
 
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * On a loopback bind, only accept loopback Host headers. Blocks DNS-rebinding
+ * pages from reading session data. A non-loopback bind was chosen on purpose.
+ */
+export function isAllowedHost(hostHeader: string | undefined, bindHost: string): boolean {
+  if (!LOOPBACK_HOSTNAMES.has(bindHost) && bindHost !== '::1') return true;
+  if (!hostHeader) return false;
+  try {
+    return LOOPBACK_HOSTNAMES.has(new URL(`http://${hostHeader}`).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Browsers send Origin on WebSocket upgrades; reject other sites' pages. */
+export function isAllowedOrigin(origin: string | undefined, hostHeader: string | undefined): boolean {
+  if (!origin) return true; // non-browser client
+  try {
+    return new URL(origin).host === hostHeader;
+  } catch {
+    return false;
+  }
+}
+
 function buildingStats(snapshot: WorldSnapshot): Record<string, number> {
   const counts: Partial<Record<BuildingId, number>> = {};
   for (const automaton of snapshot.automata) {
@@ -66,6 +92,12 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   // Historical building stats persist only in live mode; demo writes nothing.
   const stats = new StatsStore();
   if (!options.demo) await stats.load(configDir);
+
+  app.addHook('onRequest', async (request, reply) => {
+    if (!isAllowedHost(request.headers.host, host)) {
+      return reply.code(403).send({ error: 'forbidden_host' });
+    }
+  });
 
   app.get('/health', async () => ({ ok: true, demo: options.demo }));
   app.get('/settings', async () => settings);
@@ -96,7 +128,12 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
   const actualPort = typeof address === 'object' && address ? address.port : port;
   const url = `http://${host}:${actualPort}`;
 
-  const wss = new WebSocketServer({ server: app.server, path: WS_PATH });
+  const wss = new WebSocketServer({
+    server: app.server,
+    path: WS_PATH,
+    verifyClient: ({ origin, req }) =>
+      isAllowedHost(req.headers.host, host) && isAllowedOrigin(origin, req.headers.host)
+  });
   const send = (socket: WebSocket, event: WorldEvent): void => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
   };

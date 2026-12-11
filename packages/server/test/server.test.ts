@@ -3,7 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { startServer, type RunningServer } from '../src/server.js';
+import {
+  isAllowedHost,
+  isAllowedOrigin,
+  startServer,
+  type RunningServer
+} from '../src/server.js';
 
 let running: RunningServer | undefined;
 let configDir: string;
@@ -78,5 +83,52 @@ describe('startServer', () => {
     await new Promise((r) => setTimeout(r, 50));
     const stats = await (await fetch(`${running.url}/building-stats`)).json();
     expect(typeof stats).toBe('object');
+  });
+
+  it('rejects a websocket from another site', async () => {
+    running = await startServer({ port: 0, demo: true, configDir, home });
+    const status = await new Promise<number | undefined>((resolve) => {
+      const socket = new WebSocket(`${running?.url.replace('http:', 'ws:')}/ws`, {
+        origin: 'https://evil.example'
+      });
+      socket.on('unexpected-response', (_req, res) => resolve(res.statusCode));
+      socket.on('open', () => {
+        socket.close();
+        resolve(undefined);
+      });
+    });
+    expect(status).toBe(401);
+  });
+
+  it('rejects a DNS-rebound Host header on a loopback bind', async () => {
+    running = await startServer({ port: 0, demo: true, configDir, home });
+    const { request } = await import('node:http');
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      request(`${running?.url}/sessions`, { headers: { host: 'evil.example' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      })
+        .on('error', reject)
+        .end();
+    });
+    expect(status).toBe(403);
+  });
+});
+
+describe('request guards', () => {
+  it('allows loopback hosts and any host on a non-loopback bind', () => {
+    expect(isAllowedHost('127.0.0.1:8123', '127.0.0.1')).toBe(true);
+    expect(isAllowedHost('localhost:5173', '127.0.0.1')).toBe(true);
+    expect(isAllowedHost('[::1]:8123', '127.0.0.1')).toBe(true);
+    expect(isAllowedHost('evil.example:8123', '127.0.0.1')).toBe(false);
+    expect(isAllowedHost(undefined, '127.0.0.1')).toBe(false);
+    expect(isAllowedHost('192.168.1.5:8123', '0.0.0.0')).toBe(true);
+  });
+
+  it('allows same-origin or origin-less websocket clients only', () => {
+    expect(isAllowedOrigin(undefined, '127.0.0.1:8123')).toBe(true);
+    expect(isAllowedOrigin('http://127.0.0.1:8123', '127.0.0.1:8123')).toBe(true);
+    expect(isAllowedOrigin('https://evil.example', '127.0.0.1:8123')).toBe(false);
+    expect(isAllowedOrigin('not a url', '127.0.0.1:8123')).toBe(false);
   });
 });

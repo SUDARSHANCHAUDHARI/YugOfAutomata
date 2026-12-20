@@ -1,5 +1,7 @@
 # Yug of Automata
 
+**Project page:** https://yugofautomata-ai.sudarshantechlabs.com
+
 A local RTS dashboard for your AI coding automata.
 
 Yug of Automata runs on your machine, starts a localhost dashboard, and visualizes your AI coding sessions as automata working across a living city. It watches your **Claude Code** and **Codex** sessions in real time and renders what each one is doing — which project, which tool, how much context — as units moving between buildings in an original civilization world.
